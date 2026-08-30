@@ -1,6 +1,10 @@
-export * from "./types.js";
-export * from "./cse.js";
-export * from "./fingerprint.js";
-export * from "./parsers.js";
-export * from "./store.js";
-export * from "./service.js";
+export { buildApp } from "./app.js";
+export { config } from "./config/env.js";
+export { createDatabaseConnection } from "./config/database.js";
+export { EventRepository, EventStore } from "./models/eventRepository.js";
+export { ParserRegistry, defaultRegistry } from "./parsers/parserRegistry.js";
+export { fingerprint } from "./fingerprint/fingerprinter.js";
+export { createCse } from "./cse.js";
+export { IngestionService } from "./services/ingestionService.js";
+export { EventService } from "./services/eventService.js";
+export { MlServiceClient } from "./services/mlServiceClient.js";

@@ -1,9 +1,7 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { createCse } from "../src/cse.js";
-import { fingerprint } from "../src/fingerprint.js";
-import { defaultRegistry } from "../src/parsers.js";
-import { EventStore } from "../src/store.js";
+import { fingerprint, defaultRegistry, EventStore } from "../src/index.js";
 
 describe("ULPF Phase 1 core", () => {
   it("fingerprints supported formats without trusting a declaration", () => {
