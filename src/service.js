@@ -6,6 +6,11 @@ import { createCse } from "./cse.js";
 import { fingerprint } from "./fingerprint.js";
 import { defaultRegistry } from "./parsers.js";
 import { EventStore } from "./store.js";
+import StaticPlugin from "@fastify/static";
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
  
 
 function sourceMeta(request) {
@@ -34,9 +39,28 @@ export function buildApp(options = {}) {
   app.removeContentTypeParser("application/json");
   app.addContentTypeParser("application/json", { parseAs: "string" }, (_request, body, done) => done(null, body));
 
+  // Serve static dashboard (only if public directory exists)
+  try {
+    const publicPath = resolve(__dirname, "../public");
+    app.register(StaticPlugin, { 
+      root: publicPath,
+      prefix: "/"
+    });
+  } catch (e) {
+    console.log("Dashboard not available (public directory not found)");
+  }
+
   app.get("/health", async () => ({ status: "ok" }));
   app.get("/ready", async () => ({ status: "ready", storage: "sqlite", parsers: registry.list().length }));
   app.get("/v1/parsers", async () => registry.list().map(parser => ({ id: parser.id, version: parser.version, formats: parser.formats })));
+
+  app.get("/v1/events", async (request, reply) => {
+    const limit = Math.min(Number(request.query.limit ?? 100), 1000);
+    const offset = Number(request.query.offset ?? 0);
+    const events = store.list(limit, offset);
+    const total = store.count();
+    return { events, total, limit, offset };
+  });
 
   app.post("/v1/events", async (request, reply) => {
     const raw = rawBody(request.body);

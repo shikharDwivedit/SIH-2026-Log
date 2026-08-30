@@ -11,4 +11,12 @@ export class EventStore {
     return { inserted: true, event };
   }
   get(eventId) { const row = this.db.prepare("SELECT event_json FROM raw_events WHERE event_id = ?").get(eventId); return row ? JSON.parse(row.event_json) : null; }
+  list(limit = 100, offset = 0) {
+    const rows = this.db.prepare("SELECT event_json FROM raw_events ORDER BY created_at DESC LIMIT ? OFFSET ?").all(limit, offset);
+    return rows.map(row => JSON.parse(row.event_json));
+  }
+  count() {
+    const result = this.db.prepare("SELECT COUNT(*) as count FROM raw_events").get();
+    return result.count;
+  }
 }
