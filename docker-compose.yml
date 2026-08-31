@@ -1,11 +1,49 @@
+version: '3.8'
+
 services:
-  ulpf:
-    build: .
+  ulpf-ml:
+    build:
+      context: .
+      dockerfile: Dockerfile.ml
+    container_name: ulpf-ml-service
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:5000/v1/ml/status\")' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    develop:
+      watch:
+        - action: sync
+          path: ./python_ml
+          target: /app
+
+  ulpf-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ulpf-backend-service
+    restart: unless-stopped
     ports:
       - "8080:8080"
+    environment:
+      - PORT=8080
+      - HOST=0.0.0.0
+      - PYTHON_ML_SERVICE_URL=http://ulpf-ml:5000
+      - LOG_WATCH_DIR=/app/watch_dir
     volumes:
-      - ulpf-data:/app/data
-    restart: unless-stopped
-
-volumes:
-  ulpf-data:
+      - ./data:/app/data
+      - ./watch_dir:/app/watch_dir
+    depends_on:
+      ulpf-ml:
+        condition: service_healthy
+    develop:
+      watch:
+        - action: sync
+          path: ./src
+          target: /app/src
+        - action: sync
+          path: ./public
+          target: /app/public

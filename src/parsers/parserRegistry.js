@@ -7,15 +7,58 @@ const createParseResult = (fields, detected_format, confidence, errors = []) => 
 
 export const jsonParser = {
   id: "generic.json",
-  version: "1.0.0",
+  version: "1.1.0",
   formats: ["json"],
   confidence: (raw) => (raw.trim().startsWith("{") ? 0.98 : 0),
   parse: (raw) => {
     try {
       const value = JSON.parse(raw);
-      return typeof value === "object" && value !== null && !Array.isArray(value)
-        ? createParseResult(value, "json", 0.98)
-        : createParseResult({}, "json", 0, ["JSON event must be an object"]);
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        return createParseResult({}, "json", 0, ["JSON event must be an object"]);
+      }
+
+      // Smart normalization for Cloud (AWS CloudTrail, Azure, GCP, K8s) and AI Workloads
+      const fields = { ...value };
+
+      // AWS CloudTrail
+      if (value.eventSource || value.eventName || value.userIdentity) {
+        fields.event_type = value.eventName || value.eventSource || "cloudtrail.event";
+        fields.observed_at = value.eventTime || value.timestamp;
+        fields.actor_user = value.userIdentity?.arn || value.userIdentity?.userName || value.userIdentity?.principalId;
+        fields.src_ip = value.sourceIPAddress;
+        fields.message = `AWS ${value.eventSource} ${value.eventName} by ${fields.actor_user || "unknown"}`;
+        fields.severity = value.errorCode ? "high" : "info";
+      }
+      // Azure Activity Log
+      else if (value.operationName || value.caller || value.resourceId) {
+        fields.event_type = value.operationName || "azure.activity";
+        fields.observed_at = value.eventTimestamp || value.timestamp;
+        fields.actor_user = value.caller;
+        fields.message = `Azure ${value.operationName} on ${value.resourceId || "resource"}`;
+      }
+      // GCP Audit Log
+      else if (value.protoPayload) {
+        fields.event_type = value.protoPayload.methodName || "gcp.audit";
+        fields.actor_user = value.protoPayload.authenticationInfo?.principalEmail;
+        fields.src_ip = value.protoPayload.requestMetadata?.callerIp;
+        fields.message = `GCP ${value.protoPayload.serviceName} ${value.protoPayload.methodName}`;
+      }
+      // Kubernetes Container / Pod Logs
+      else if (value.log || value.kubernetes) {
+        fields.message = value.log || value.message;
+        fields.observed_at = value.time || value.timestamp;
+        fields.hostname = value.kubernetes?.pod_name || value.hostname;
+        fields.event_type = value.stream ? `k8s.${value.stream}` : "k8s.container";
+      }
+      // AI Workload / LLM Inference Logs
+      else if (value.model_id || value.prompt || value.tokens_used || value.ai_agent_id) {
+        fields.event_type = value.event_type || `ai.inference.${value.model_id || "llm"}`;
+        fields.actor_user = value.user_id || value.ai_agent_id || value.actor_user;
+        fields.message = value.message || `AI Inference model=${value.model_id || "unknown"} tokens=${value.tokens_used || 0}`;
+        fields.severity = value.status === "error" || value.safety_flag ? "high" : "info";
+      }
+
+      return createParseResult(fields, "json", 0.98);
     } catch (error) {
       return createParseResult(
         {},
@@ -27,6 +70,7 @@ export const jsonParser = {
   },
   fieldMap: () => ({ timestamp: "observed_at", severity: "severity", msg: "message" }),
 };
+
 
 export const syslogParser = {
   id: "generic.syslog",

@@ -10,6 +10,7 @@ import { defaultRegistry } from "./parsers/parserRegistry.js";
 import { IngestionService } from "./services/ingestionService.js";
 import { EventService } from "./services/eventService.js";
 import { MlServiceClient } from "./services/mlServiceClient.js";
+import { FileWatcherService } from "./services/fileWatcherService.js";
 
 import { HealthController } from "./controllers/healthController.js";
 import { EventController } from "./controllers/eventController.js";
@@ -31,6 +32,14 @@ export function buildApp(options = {}) {
   const ingestionService = new IngestionService(store, registry);
   const eventService = new EventService(store);
   const mlClient = options.mlClient ?? new MlServiceClient();
+
+  // Initialize Plug-and-Play File Watcher
+  if (options.enableFileWatcher !== false) {
+    const watcher = new FileWatcherService(ingestionService, {
+      watchDir: options.watchDir,
+    });
+    watcher.start();
+  }
 
   const healthController = new HealthController(registry);
   const eventController = new EventController(ingestionService, eventService);
@@ -66,3 +75,4 @@ export function buildApp(options = {}) {
 
   return app;
 }
+
