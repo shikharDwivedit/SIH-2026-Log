@@ -1,12 +1,23 @@
+import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from schemas import (
-    CanonicalSecurityEventInput,
-    TrainRequest,
-    BatchAnalyzeRequest,
-    AnomalyAnalysisResponse,
-)
-from detector import AnomalyDetector
+
+try:
+    from .schemas import (
+        CanonicalSecurityEventInput,
+        TrainRequest,
+        BatchAnalyzeRequest,
+        AnomalyAnalysisResponse,
+    )
+    from .detector import AnomalyDetector
+except ImportError:
+    from schemas import (
+        CanonicalSecurityEventInput,
+        TrainRequest,
+        BatchAnalyzeRequest,
+        AnomalyAnalysisResponse,
+    )
+    from detector import AnomalyDetector
 
 app = FastAPI(
     title="ULPF Python Machine Learning Service",
@@ -22,7 +33,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-detector = AnomalyDetector(threshold=0.65)
+detector = AnomalyDetector(
+    threshold=0.65,
+    storage_path=os.environ.get("ML_STORAGE_PATH", "data/ml-model-state.json"),
+)
 
 
 @app.get("/health")

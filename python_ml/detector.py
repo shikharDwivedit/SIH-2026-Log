@@ -1,7 +1,19 @@
 import json
+import os
+from pathlib import Path
 from typing import Dict, List, Any
 import numpy as np
-from extractor import FeatureExtractor
+
+try:
+    from joblib import dump as joblib_dump, load as joblib_load
+except ImportError:
+    joblib_dump = None
+    joblib_load = None
+
+try:
+    from .extractor import FeatureExtractor
+except ImportError:
+    from extractor import FeatureExtractor
 
 try:
     from sklearn.ensemble import IsolationForest
@@ -13,11 +25,14 @@ except ImportError:
 class AnomalyDetector:
     """Production-grade ML Anomaly Detector using Isolation Forest + Attack Patterns."""
 
-    def __init__(self, threshold: float = 0.65):
+    def __init__(self, threshold: float = 0.65, storage_path: str | None = None):
         self.extractor = FeatureExtractor()
         self.threshold = threshold
+        self.storage_path = self._resolve_storage_path(storage_path)
+        self.model_path = self.storage_path.with_suffix('.joblib')
         self.is_trained = False
         self.training_count = 0
+        self.training_data: List[Dict[str, Any]] = []
         self.model = None
 
         if SKLEARN_AVAILABLE:
@@ -26,6 +41,8 @@ class AnomalyDetector:
                 contamination=0.1,
                 random_state=42
             )
+
+        self.load_state()
 
         self.attack_patterns = {
             "bruteForce": {
@@ -50,21 +67,88 @@ class AnomalyDetector:
             },
         }
 
+    def _resolve_storage_path(self, storage_path: str | None) -> Path:
+        configured = storage_path or os.environ.get("ML_STORAGE_PATH", "data/ml-model-state.json")
+        path = Path(configured)
+        if not path.is_absolute():
+            repo_root = Path(__file__).resolve().parents[1]
+            path = repo_root / path
+        return path
+
+    def load_state(self) -> None:
+        try:
+            if not self.storage_path.exists():
+                return
+
+            with self.storage_path.open("r", encoding="utf-8") as handle:
+                payload = json.load(handle)
+
+            if isinstance(payload.get("trainingData"), list):
+                self.training_data = payload["trainingData"]
+                self.training_count = len(self.training_data)
+
+            if isinstance(payload.get("anomalyThreshold"), (int, float)):
+                self.threshold = float(payload["anomalyThreshold"])
+
+            if payload.get("isTrained"):
+                self.is_trained = True
+
+            if self.is_trained and SKLEARN_AVAILABLE and self.model is not None and self.model_path.exists() and joblib_load is not None:
+                self.model = joblib_load(self.model_path)
+        except Exception:
+            self.training_data = []
+            self.training_count = 0
+            self.is_trained = False
+            self.model = None if not SKLEARN_AVAILABLE else IsolationForest(
+                n_estimators=100,
+                contamination=0.1,
+                random_state=42,
+            )
+
+    def save_state(self) -> None:
+        try:
+            self.storage_path.parent.mkdir(parents=True, exist_ok=True)
+
+            if SKLEARN_AVAILABLE and self.model is not None and self.is_trained and joblib_dump is not None:
+                joblib_dump(self.model, self.model_path)
+
+            payload = {
+                "isTrained": self.is_trained,
+                "anomalyThreshold": self.threshold,
+                "trainingData": self.training_data[-5000:],
+                "savedAt": __import__("datetime").datetime.utcnow().isoformat() + "Z",
+            }
+            with self.storage_path.open("w", encoding="utf-8") as handle:
+                json.dump(payload, handle, indent=2, sort_keys=True)
+        except Exception:
+            pass
+
     def train(self, events: List[Dict[str, Any]]) -> Dict[str, Any]:
         if not events:
             return {"trained": False, "reason": "No training events provided"}
 
-        features_list = [self.extractor.extractFeatures(e) if hasattr(self.extractor, 'extractFeatures') else self.extractor.extract_features(e) for e in events]
+        merged_events = []
+        seen = set()
+        for event in self.training_data + events:
+            key = str(event.get("event_id") or event.get("raw_hash") or json.dumps(event, sort_keys=True))
+            if key not in seen:
+                seen.add(key)
+                merged_events.append(event)
+
+        self.training_data = merged_events[-5000:]
+
+        features_list = [self.extractor.extractFeatures(e) if hasattr(self.extractor, 'extractFeatures') else self.extractor.extract_features(e) for e in self.training_data]
         feature_matrix = np.array([[v for v in f.values()] for f in features_list])
 
-        if SKLEARN_AVAILABLE and self.model is not None and len(events) >= 5:
+        if SKLEARN_AVAILABLE and self.model is not None and len(self.training_data) >= 5:
             self.model.fit(feature_matrix)
             self.is_trained = True
 
-        self.training_count = len(events)
+        self.training_count = len(self.training_data)
+        self.save_state()
         return {
             "trained": True,
-            "events_used": len(events),
+            "events_used": len(self.training_data),
             "sklearn_isolation_forest": SKLEARN_AVAILABLE and self.is_trained,
             "features_learned": feature_matrix.shape[1] if feature_matrix.ndim > 1 else 0,
         }

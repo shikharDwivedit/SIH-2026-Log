@@ -4,7 +4,10 @@ import { config } from "../config/env.js";
 export class MlServiceClient {
   constructor(options = {}) {
     this.pythonUrl = options.pythonUrl || config.pythonMlServiceUrl;
-    this.fallbackDetector = new AnomalyDetector({ threshold: options.threshold || config.mlThreshold });
+    this.fallbackDetector = new AnomalyDetector({
+      threshold: options.threshold || config.mlThreshold,
+      storagePath: options.storagePath || config.mlStoragePath,
+    });
   }
 
   async isPythonServiceHealthy() {

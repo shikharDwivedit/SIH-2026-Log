@@ -3,18 +3,44 @@
  * Uses Isolation Forest-inspired statistical methods + pattern matching
  */
 
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { FeatureExtractor } from './ml-features.js';
+
+function normalizeStoragePath(storagePath) {
+  const rawPath = String(storagePath || 'data/ml-model-state.json');
+
+  if (rawPath.startsWith('file:')) {
+    return fileURLToPath(rawPath);
+  }
+
+  if (rawPath.startsWith('/')) {
+    const drivePath = rawPath.match(/^\/([A-Za-z]:)/);
+    if (drivePath) {
+      return drivePath[1] + rawPath.slice(3);
+    }
+  }
+
+  if (/^[A-Za-z]:[\\/]/.test(rawPath)) {
+    return rawPath;
+  }
+
+  return resolve(process.cwd(), rawPath);
+}
 
 export class AnomalyDetector {
   constructor(options = {}) {
     this.featureExtractor = new FeatureExtractor();
     this.anomalyThreshold = options.threshold || 0.65; // 0-1 scale
+    this.storagePath = normalizeStoragePath(options.storagePath || 'data/ml-model-state.json');
     this.trainingData = [];
     this.featureMeans = null;
     this.featureStdDevs = null;
     this.isTrained = false;
     this.windowSize = options.windowSize || 500;
-    
+    this.loadPersistedState();
+
     // Known attack patterns (simple signature-based detection)
     this.attackPatterns = {
       bruteForce: {
@@ -252,12 +278,80 @@ export class AnomalyDetector {
     return 'CRITICAL';
   }
 
+  saveState() {
+    try {
+      const storageDir = dirname(this.storagePath);
+      if (storageDir && storageDir !== '.') {
+        mkdirSync(storageDir, { recursive: true });
+      }
+
+      const payload = {
+        isTrained: this.isTrained,
+        anomalyThreshold: this.anomalyThreshold,
+        featureMeans: this.featureMeans,
+        featureStdDevs: this.featureStdDevs,
+        trainingData: this.trainingData.slice(-5000),
+        savedAt: new Date().toISOString(),
+      };
+
+      writeFileSync(this.storagePath, JSON.stringify(payload, null, 2));
+    } catch (error) {
+      console.warn('ML state persistence failed:', error.message);
+    }
+  }
+
+  loadPersistedState() {
+    try {
+      if (!existsSync(this.storagePath)) {
+        return;
+      }
+
+      const persisted = JSON.parse(readFileSync(this.storagePath, 'utf8'));
+      if (Array.isArray(persisted.trainingData) && persisted.trainingData.length > 0) {
+        this.trainingData = persisted.trainingData;
+      }
+
+      if (persisted.featureMeans) {
+        this.featureMeans = persisted.featureMeans;
+      }
+
+      if (persisted.featureStdDevs) {
+        this.featureStdDevs = persisted.featureStdDevs;
+      }
+
+      if (typeof persisted.anomalyThreshold === 'number') {
+        this.anomalyThreshold = persisted.anomalyThreshold;
+      }
+
+      this.isTrained = Boolean(persisted.isTrained) || this.trainingData.length > 0;
+    } catch (error) {
+      console.warn('ML state restore failed, starting fresh:', error.message);
+      this.trainingData = [];
+      this.featureMeans = null;
+      this.featureStdDevs = null;
+      this.isTrained = false;
+    }
+  }
+
   /**
    * Train the detector on historical data
    */
   train(events) {
-    this.trainingData = events.slice(0, 1000); // Use first 1000 events
-    
+    const incoming = Array.isArray(events) ? events : [];
+    const seen = new Map();
+
+    for (const event of this.trainingData) {
+      const key = event?.event_id || event?.raw_hash || JSON.stringify(event);
+      if (key) seen.set(key, event);
+    }
+
+    for (const event of incoming) {
+      const key = event?.event_id || event?.raw_hash || JSON.stringify(event);
+      if (key) seen.set(key, event);
+    }
+
+    this.trainingData = Array.from(seen.values()).slice(-5000);
+
     // Calculate feature statistics
     const allFeatures = this.trainingData.map(e => 
       this.featureExtractor.extractFeatures(e)
@@ -285,6 +379,7 @@ export class AnomalyDetector {
     }
 
     this.isTrained = true;
+    this.saveState();
     console.log(`✅ ML Model trained on ${this.trainingData.length} events`);
     return {
       trained: true,

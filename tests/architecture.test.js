@@ -1,11 +1,14 @@
 import { describe, it, expect } from "vitest";
 import Database from "better-sqlite3";
+import { rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { buildApp } from "../src/app.js";
 import { EventRepository } from "../src/models/eventRepository.js";
 import { defaultRegistry } from "../src/parsers/parserRegistry.js";
 import { IngestionService } from "../src/services/ingestionService.js";
 import { EventService } from "../src/services/eventService.js";
 import { MlServiceClient } from "../src/services/mlServiceClient.js";
+import AnomalyDetector from "../src/ml-anomaly.js";
 
 describe("Modular Architecture & Universal Parsing", () => {
   it("should initialize EventRepository in memory cleanly", () => {
@@ -79,6 +82,36 @@ describe("Modular Architecture & Universal Parsing", () => {
     const status = await mlClient.getStatus();
     expect(status).toHaveProperty("provider");
     expect(status).toHaveProperty("model_trained");
+  });
+
+  it("should persist and reload training data across model restarts", () => {
+    const statePath = fileURLToPath(new URL("../data/test-ml-state.json", import.meta.url));
+    rmSync(statePath, { force: true });
+
+    const firstRun = new AnomalyDetector({
+      threshold: 0.65,
+      storagePath: statePath,
+    });
+
+    const initialEvents = [
+      { event_id: "evt-1", src_ip: "10.0.0.1", dst_ip: "10.0.0.2", raw: "login attempt", severity: "Low", observed_at: "2024-01-01T00:00:00Z", ingested_at: "2024-01-01T00:00:05Z", parse_errors: [], attributes: {}, source_name: "auth" },
+      { event_id: "evt-2", src_ip: "10.0.0.3", dst_ip: "10.0.0.4", raw: "authentication success", severity: "Medium", observed_at: "2024-01-01T00:05:00Z", ingested_at: "2024-01-01T00:05:10Z", parse_errors: [], attributes: {}, source_name: "auth" },
+    ];
+
+    const result = firstRun.train(initialEvents);
+    expect(result.events_used).toBe(2);
+
+    const secondRun = new AnomalyDetector({
+      threshold: 0.65,
+      storagePath: statePath,
+    });
+
+    expect(secondRun.trainingData).toHaveLength(initialEvents.length);
+
+    secondRun.train([{ event_id: "evt-3", src_ip: "10.0.0.9", dst_ip: "10.0.0.10", raw: "failed login via sudo", severity: "High", observed_at: "2024-01-01T00:10:00Z", ingested_at: "2024-01-01T00:10:03Z", parse_errors: [], attributes: {}, source_name: "auth" }]);
+    expect(secondRun.trainingData).toHaveLength(initialEvents.length + 1);
+
+    rmSync(statePath, { force: true });
   });
 
   it("should build Fastify application with modular components", async () => {
