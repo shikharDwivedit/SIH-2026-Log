@@ -56,6 +56,44 @@ export class EventRepository {
       .get();
     return result.count;
   }
+
+  getStats() {
+    const total = this.count();
+    const rows = this.db.prepare("SELECT event_json FROM raw_events").all();
+    let anomalies = 0;
+    let failed = 0;
+    const formatCounts = {};
+    const severityCounts = {};
+
+    for (const row of rows) {
+      try {
+        const e = JSON.parse(row.event_json);
+        const fmt = (e.raw_format || "unknown").toUpperCase();
+        formatCounts[fmt] = (formatCounts[fmt] || 0) + 1;
+        const sev = e.severity || "Unknown";
+        severityCounts[sev] = (severityCounts[sev] || 0) + 1;
+
+        const isAnom =
+          (e.anomaly_score >= 0.45) ||
+          (e.severity === "Critical" || e.severity === "High") ||
+          Boolean(e.attributes?.ml_analysis?.is_anomaly);
+
+        if (isAnom) anomalies++;
+        if (e.processing_status === "failed") failed++;
+      } catch {}
+    }
+
+    const dataIntegrityPct = total ? Math.round(((total - failed) / total) * 100) : 100;
+
+    return {
+      total,
+      anomalies,
+      failed,
+      dataIntegrityPct,
+      formatCounts,
+      severityCounts,
+    };
+  }
 }
 
 // Alias for backward compatibility with existing codebase/tests

@@ -55,4 +55,9 @@ export class EventController {
       ? reply.type("text/plain").send(event.raw)
       : reply.code(404).send({ error: "event not found" });
   };
+
+  getStats = async (request, reply) => {
+    const stats = this.eventService.getStats();
+    return reply.send(stats);
+  };
 }

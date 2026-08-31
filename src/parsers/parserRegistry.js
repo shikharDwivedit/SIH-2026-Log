@@ -249,6 +249,41 @@ export class ParserRegistry {
     this.parsers.push(parser);
   }
 
+  registerCustom(config) {
+    const format = (config.format || config.id || "custom").toLowerCase();
+    const customParser = {
+      id: config.id || `custom.${format}`,
+      version: config.version || "1.0.0",
+      formats: [format],
+      confidence: (raw) => {
+        if (config.regex) {
+          try {
+            return new RegExp(config.regex).test(raw) ? 0.95 : 0;
+          } catch {
+            return 0.5;
+          }
+        }
+        return 0.8;
+      },
+      parse: (raw) => {
+        const fields = { message: raw };
+        if (config.regex) {
+          try {
+            const re = new RegExp(config.regex);
+            const match = raw.match(re);
+            if (match && match.groups) {
+              Object.assign(fields, match.groups);
+            }
+          } catch {}
+        }
+        return createParseResult(fields, format, 0.85);
+      },
+      fieldMap: () => config.fieldMap || {},
+    };
+    this.parsers.unshift(customParser);
+    return customParser;
+  }
+
   list() {
     return [...this.parsers];
   }

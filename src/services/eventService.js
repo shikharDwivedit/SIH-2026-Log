@@ -14,4 +14,8 @@ export class EventService {
   getEventById(eventId) {
     return this.store.get(eventId);
   }
+
+  getStats() {
+    return this.store.getStats ? this.store.getStats() : { total: this.store.count(), anomalies: 0 };
+  }
 }
