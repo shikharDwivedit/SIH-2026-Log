@@ -10,10 +10,13 @@ ULPF is a vendor-agnostic, enterprise-grade Universal Log Pre-processing Framewo
 
 | Deliverable | Document Link | Description |
 |---|---|---|
+| 📘 **Complete Easy Guide** | **[FINAL_PROJECT_EXPLANATION.md](FINAL_PROJECT_EXPLANATION.md)** | Easy-to-understand architecture explanation, real-world dataflow sequence diagram, input/output samples & testing guide |
+| 🛠️ **Backend Deep-Dive** | **[BACKEND_ARCHITECTURE_GUIDE.md](BACKEND_ARCHITECTURE_GUIDE.md)** | Exhaustive guide to backend Fastify routing, controllers, services, raw payload parsers, SQLite repository, and file watcher |
+| 🧠 **Machine Learning Guide** | **[ML_ENGINE_GUIDE.md](ML_ENGINE_GUIDE.md)** | Technical guide to Isolation Forest ML, training data flows, 8D feature vectorization math (entropy, port risk, lag), and scoring metrics |
 | 📐 **Architecture Document** | **[ARCHITECTURE.md](ARCHITECTURE.md)** | Max 2-Page architecture specification with Mermaid dataflow diagram & evaluation mapping |
 | 🎬 **Demo Video Script** | **[DEMO_GUIDE.md](DEMO_GUIDE.md)** | Max 2-Minute video presentation script & step-by-step CLI demo execution guide |
 | 📊 **Technical Presentation** | **[PRESENTATION_SLIDES.md](PRESENTATION_SLIDES.md)** | Max 5-Slide technical presentation deck outline for evaluation judges |
-| 📖 **Complete Documentation** | **[PROJECT_SUMMARY.md](PROJECT_SUMMARY.md)** | Full technical summary, API reference, OCSF alignment, and testing guide |
+| 📖 **Master Specification** | **[MASTER_PROJECT_DOCUMENTATION.md](MASTER_PROJECT_DOCUMENTATION.md)** | Master technical specification, schema taxonomy, 8D ML vectorization math, and API reference |
 
 ---
 
